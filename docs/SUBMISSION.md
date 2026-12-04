@@ -2,7 +2,7 @@
 
 **Category:** Costume Contest
 **Bonus categories:** ✍️ *(for example Social Blitz or Blog, if you enter them)*
-**Live app:** ✍️ `https://<user>.github.io/<repo>/`
+**Live app:** ✍️ `https://<project>.vercel.app`
 **Repository:** ✍️ `https://github.com/<user>/<repo>` (public, MIT licence detected in the About section, `.kiro/` committed)
 **Video (< 3 min, public on YouTube):** ✍️ `https://youtu.be/<id>`
 **Login needed:** none. The Demo loads instantly, and GitHub Actions works on public repos without a token.
@@ -36,7 +36,7 @@ CI dashboards are walls of green and red rows that nobody reads. Flaky tests are
 - **three.js**: procedural plants, tombstones, lathe-turned ghosts, bloom, fog that adapts to the camera, fireflies whose count follows the number of passing tests.
 - **GSAP** for every transition, camera flight and HUD counter.
 - **Vitest + fast-check**: the domain is pure and property-tested.
-- **No backend**: a static site on GitHub Pages that calls the GitHub REST API from the browser.
+- **No backend**: a static site on Vercel that calls the GitHub REST API from the browser.
 
 ## Challenges
 - **Defining "flaky" honestly.** One break is not flakiness. A property test found that our first formula called a single pass→fail 100 % flaky, which would have made every new failure flicker like a ghost.
@@ -57,14 +57,14 @@ CI dashboards are walls of green and red rows that nobody reads. Flaky tests are
 - Sound design (a soft toll when a test dies) and a "séance" mode that replays a PR's runs
 
 ## Built with
-TypeScript · three.js · GSAP · Vite · Vitest · fast-check · GitHub REST API · GitHub Actions · GitHub Pages · Kiro
+TypeScript · three.js · GSAP · Vite · Vitest · fast-check · GitHub REST API · GitHub Actions · Vercel · Kiro
 
 ---
 
 ## Submission checklist
 - [ ] Repo is public with `LICENSE` (MIT) shown in the About section
 - [ ] `.kiro/` is committed and not in `.gitignore` (it isn't by default)
-- [ ] GitHub Pages enabled (Settings → Pages → Source: GitHub Actions) and the URL works on desktop and phone
+- [ ] Deployed on Vercel (import the repo; `vercel.json` sets everything), and the URL works on desktop and phone
 - [ ] Video < 3 min, public on YouTube, no copyrighted music
 - [ ] `docs/KIRO_USAGE.md`: every ✍️ replaced with your real experience
 - [ ] README links updated (live URL, video)

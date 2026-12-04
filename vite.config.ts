@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { cryptLive } from './vite-plugin-crypt-live.ts';
 
 export default defineConfig({
-  // Relative base so the build works on GitHub Pages project sites and any static host.
+  // Relative base so the build works on Vercel, sub-path hosts and any static host.
   base: './',
   plugins: [cryptLive()],
   build: {

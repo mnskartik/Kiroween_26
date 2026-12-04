@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | ![Details drawer for a flaky test: 50% flakiness and a red/green history strip](docs/media/ghost-details.png) | ![The graveyard on a phone, reshaped into a tall yard](docs/media/phone.png) | ![The Ledger as a bottom sheet listing every test](docs/media/phone-ledger.png) |
 
-**Live app:** `https://<your-user>.github.io/<repo>/` *(set up by `.github/workflows/pages.yml`; replace with your URL)*
+**Live app:** `https://<your-project>.vercel.app` *(replace with your Vercel URL)*
 **Demo video:** `https://youtu.be/<id>` *(see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md))*
 
 ---
@@ -82,7 +82,11 @@ See [docs/DATA_FEEDS.md](docs/DATA_FEEDS.md) for formats and mappings.
 
 ## Deploy
 
-GitHub Pages is pre-wired. In **Settings → Pages**, set **Source: GitHub Actions**, then push to `main`. `pages.yml` runs the tests through the Crypt reporter (so the deployed **This repo** tab shows the commit's real results, tombstones included), builds, and deploys. Because `vite.config.ts` uses `base: './'`, the build works on any static host (Netlify, Vercel, S3).
+**Vercel** (pre-configured in `vercel.json`): import the GitHub repo at [vercel.com/new](https://vercel.com/new) and deploy. No settings or environment variables are needed. Or, from a terminal: `npx vercel --prod`.
+
+Each Vercel build first runs the tests through the Crypt reporter, so the deployed **This repo** tab shows that commit's real results, labelled with the commit message. A failing test does not block the deploy; it shows up as a tombstone. Typecheck or build errors still fail the deploy.
+
+Because `vite.config.ts` uses `base: './'` and there is no backend, `dist/` also works on any other static host (Netlify, Cloudflare Pages, S3).
 
 ## Architecture in one picture
 

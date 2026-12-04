@@ -34,5 +34,5 @@
   - [x] 8.2 Reduced motion, WebGL fallback, keyboard shortcuts, skip link. _Req 6.3–6.5_
 - [x] 9. Ship
   - [x] 9.1 CI workflow (typecheck, tests via crypt reporter, build)
-  - [x] 9.2 GitHub Pages workflow that bakes this commit's test results into the site
+  - [x] 9.2 Vercel config (`vercel.json`) whose build bakes this commit's test results into the site
   - [x] 9.3 Docs: README, architecture, data feeds, Kiro write-up, submission, demo script

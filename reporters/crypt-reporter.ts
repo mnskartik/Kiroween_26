@@ -53,9 +53,12 @@ export default class CryptReporter implements Reporter {
       label: `Local run · ${new Date(this.startedAt).toISOString().replace('T', ' ').slice(0, 16)}`,
       startedAt: this.startedAt,
       tests,
-      branch: process.env.GITHUB_REF_NAME,
-      commit: process.env.GITHUB_SHA?.slice(0, 7),
+      branch: process.env.GITHUB_REF_NAME ?? process.env.VERCEL_GIT_COMMIT_REF,
+      commit: (process.env.GITHUB_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA)?.slice(0, 7),
     };
+    if (process.env.VERCEL) {
+      run.label = `Vercel build · ${process.env.VERCEL_GIT_COMMIT_MESSAGE?.split('\n')[0]?.slice(0, 60) || run.commit || 'deploy'}`;
+    }
     if (process.env.GITHUB_RUN_ID) {
       run.label = `CI run #${process.env.GITHUB_RUN_NUMBER ?? process.env.GITHUB_RUN_ID}`;
       run.url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;

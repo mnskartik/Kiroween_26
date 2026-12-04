@@ -5,7 +5,7 @@ inclusion: always
 # Tech stack & conventions
 
 - **Language**: TypeScript (strict, `noUncheckedIndexedAccess`). No `any` in `src/domain`.
-- **Build**: Vite. `base: './'` so the build runs on GitHub Pages and any static host.
+- **Build**: Vite. `base: './'` so the build runs on Vercel and any static host. Deploy config: `vercel.json`.
 - **3D**: three.js with `OrbitControls`, `EffectComposer` + `UnrealBloomPass`. Share geometries/materials across entities; only per-ghost materials are cloned (they flicker individually).
 - **Animation**: GSAP for every state transition (grave rise/sink, morphs, camera flights, HUD counters, panels' contents, toasts, intro veil). CSS handles only simple hover/open states.
 - **Tests**: Vitest + fast-check. Domain logic is pure and must have property-based tests.
