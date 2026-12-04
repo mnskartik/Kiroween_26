@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { FeedError, mapStatus, parseAnyReport, parseVitestReport, relativise, stripAnsi } from '../src/domain/vitest';
+import { FeedError, mapStatus, parseAnyReport, parseVitestReport, relativise, safeUrl, sanitizeRun, stripAnsi } from '../src/domain/vitest';
 
 const report = {
   startTime: 1_730_000_000_000,
@@ -79,5 +79,61 @@ describe('parseVitestReport', () => {
 
   it('stripAnsi is idempotent', () => {
     fc.assert(fc.property(fc.string(), (s) => stripAnsi(stripAnsi(s)) === stripAnsi(s)));
+  });
+});
+
+describe('untrusted input hardening', () => {
+  it('safeUrl only keeps http(s) links', () => {
+    expect(safeUrl('https://github.com/o/r/actions/runs/1')).toBe('https://github.com/o/r/actions/runs/1');
+    expect(safeUrl('javascript:alert(1)')).toBeUndefined();
+    expect(safeUrl('data:text/html,<b>x</b>')).toBeUndefined();
+    expect(safeUrl('not a url')).toBeUndefined();
+    expect(safeUrl(42)).toBeUndefined();
+  });
+
+  it('crypt-ci/v1 files are rebuilt field by field', () => {
+    const [run] = parseAnyReport({
+      format: 'crypt-ci/v1',
+      runs: [
+        {
+          id: 'r1',
+          startedAt: 1,
+          url: 'javascript:alert(1)',
+          tests: [
+            { name: 'ok', file: 'a.ts', outcome: 'passed', durationMs: -5, retries: 'x', url: 'javascript:void 0' },
+            { name: 7, outcome: 'weird', failureMessages: 'nope' },
+            null,
+          ],
+        },
+        { id: 'no-tests', startedAt: 2 },
+        { id: 'bad-time', startedAt: 'yesterday', tests: [] },
+      ],
+    });
+    expect(run!.url).toBeUndefined();
+    expect(run!.tests).toHaveLength(2);
+    expect(run!.tests[0]).toMatchObject({ durationMs: 0, retries: 0, url: undefined, failureMessages: [] });
+    expect(run!.tests[1]).toMatchObject({ name: '7', file: 'unknown', outcome: 'skipped', failureMessages: [] });
+  });
+
+  it('sanitizeRun output is always well-typed, whatever the input', () => {
+    fc.assert(
+      fc.property(fc.anything(), (raw) => {
+        const r = sanitizeRun(raw, 'vitest');
+        if (r === null) return true;
+        return (
+          typeof r.id === 'string' &&
+          Number.isFinite(r.startedAt) &&
+          r.tests.every(
+            (t) =>
+              typeof t.id === 'string' &&
+              ['passed', 'failed', 'skipped'].includes(t.outcome) &&
+              t.durationMs >= 0 &&
+              t.retries >= 0 &&
+              Array.isArray(t.failureMessages) &&
+              (t.url === undefined || /^https?:/.test(t.url)),
+          )
+        );
+      }),
+    );
   });
 });

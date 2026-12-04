@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Grave, Spirit } from '../domain/types';
 import { hash } from '../domain/layout';
 
@@ -8,7 +9,7 @@ export const COLORS = {
   plant: 0x4dffa6,
   plantStem: 0x1f6b45,
   leaf: 0x2fae6a,
-  stone: 0x6f6a7d,
+  stone: 0x8f88a3,
   ember: 0xff3b4e,
   ghost: 0xbfe9ff,
   dormant: 0x4a3b33,
@@ -19,14 +20,47 @@ export const COLORS = {
 } as const;
 
 // ---- shared geometries (built once) -------------------------------------
+
+/** Paint a geometry with a flat vertex colour so differently coloured parts can be merged into one draw call. */
+export function paint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const c = new THREE.Color(hex);
+  const n = g.attributes.position!.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/** Stem + three leaves of unit height, merged: one draw call per plant body. */
+function plantBodyGeometry(): THREE.BufferGeometry {
+  const parts = [paint(new THREE.CylinderGeometry(0.035, 0.05, 1, 6).translate(0, 0.5, 0), COLORS.plantStem)];
+  [0.3, 0.52, 0.72].forEach((f, i) => {
+    const leaf = new THREE.SphereGeometry(0.16, 8, 6).scale(1, 0.25, 0.55);
+    leaf.rotateZ(i % 2 ? 0.5 : -0.5).rotateY(i * 2.1).translate(i % 2 ? -0.12 : 0.12, f, 0);
+    parts.push(paint(leaf, COLORS.leaf));
+  });
+  return mergeGeometries(parts)!;
+}
+
+/** Headstone + grave mound, merged into one draw call. */
+function tombBodyGeometry(): THREE.BufferGeometry {
+  const stone = paint(new RoundedBoxGeometry(0.72, 1.0, 0.18, 3, 0.12).rotateX(-0.05).translate(0, 0.5, 0), COLORS.stone);
+  const mound = paint(
+    new THREE.SphereGeometry(0.42, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 1.5).translate(0, 0, 0.55),
+    0x2b2026,
+  );
+  return mergeGeometries([stone, mound])!;
+}
+
 const G = {
-  stem: new THREE.CylinderGeometry(0.035, 0.05, 1, 6).translate(0, 0.5, 0),
-  leaf: new THREE.SphereGeometry(0.16, 8, 6).scale(1, 0.25, 0.55),
+  plantBody: plantBodyGeometry(),
   bloom: new THREE.IcosahedronGeometry(0.14, 1),
-  tomb: new RoundedBoxGeometry(0.72, 1.0, 0.18, 3, 0.12).translate(0, 0.5, 0),
-  mound: new THREE.SphereGeometry(0.42, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 1.5),
+  tombBody: tombBodyGeometry(),
   plate: new THREE.PlaneGeometry(0.5, 0.36),
   ember: new THREE.SphereGeometry(0.06, 8, 6),
+  glow: new THREE.CircleGeometry(0.7, 24).rotateX(-Math.PI / 2),
   ghost: ghostGeometry(),
   eye: new THREE.SphereGeometry(0.045, 8, 6),
   dirt: new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1),
@@ -74,15 +108,35 @@ function ripTexture(): THREE.CanvasTexture {
   return t;
 }
 
+function glowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
 // ---- shared materials ----------------------------------------------------
 const M = {
-  stem: new THREE.MeshStandardMaterial({ color: COLORS.plantStem, roughness: 0.8 }),
-  leaf: new THREE.MeshStandardMaterial({ color: COLORS.leaf, roughness: 0.6, emissive: 0x0b3a22, emissiveIntensity: 0.6 }),
+  plantBody: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: 0x0b3a22, emissiveIntensity: 0.5 }),
   bloom: new THREE.MeshStandardMaterial({ color: COLORS.plant, emissive: COLORS.plant, emissiveIntensity: 1.25 }),
-  stone: new THREE.MeshStandardMaterial({ color: COLORS.stone, roughness: 0.95, metalness: 0.05 }),
-  grave: new THREE.MeshStandardMaterial({ color: 0x2b2026, roughness: 1 }),
+  // A faint cold self-glow keeps headstones readable on the moon's shadow side (no per-grave lights).
+  tombBody: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.05, emissive: 0x2a2236, emissiveIntensity: 1 }),
   plate: new THREE.MeshBasicMaterial({ map: ripTexture(), transparent: true, depthWrite: false }),
   ember: new THREE.MeshBasicMaterial({ color: COLORS.ember }),
+  // A soft additive pool of red light on the ground: looks like a point light, costs no lighting.
+  glow: new THREE.MeshBasicMaterial({
+    map: glowTexture(),
+    color: COLORS.ember,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }),
   eye: new THREE.MeshBasicMaterial({ color: 0x07060a }),
   dirt: new THREE.MeshStandardMaterial({ color: COLORS.dormant, roughness: 1 }),
   sprout: new THREE.MeshStandardMaterial({ color: COLORS.sprout, roughness: 0.9 }),
@@ -108,63 +162,45 @@ function vigor(g: Grave): number {
   return v;
 }
 
-export function createForm(g: Grave): FormHandle {
+export function createForm(g: Grave, field?: PlantField): FormHandle {
   const root = new THREE.Group();
   const phase = (hash(g.id) % 1000) / 159;
   switch (g.spirit) {
     case 'plant': {
-      const h = 0.9 * vigor(g);
-      const stem = new THREE.Mesh(G.stem, M.stem);
-      stem.scale.y = h;
-      const bloom = new THREE.Mesh(G.bloom, M.bloom);
-      bloom.position.y = h + 0.06;
-      const leaves = [0.3, 0.52, 0.72].map((f, i) => {
-        const leaf = new THREE.Mesh(G.leaf, M.leaf);
-        leaf.position.set(i % 2 ? -0.12 : 0.12, h * f, 0);
-        leaf.rotation.set(0, (i * 2.1 + phase) % (Math.PI * 2), i % 2 ? 0.5 : -0.5);
-        return leaf;
-      });
-      const sway = new THREE.Group();
-      sway.add(stem, bloom, ...leaves);
-      root.add(sway);
+      // Plants are drawn by the shared instanced PlantField; this group is just their transform anchor.
+      const slot: PlantSlot = { root, h: 0.9 * vigor(g), phase, index: -1 };
+      field?.add(slot);
       return {
         spirit: 'plant',
         root,
-        tick(t, rm) {
-          if (rm) return;
-          sway.rotation.z = Math.sin(t * 1.3 + phase) * 0.06;
-          sway.rotation.x = Math.cos(t * 0.9 + phase) * 0.04;
-          bloom.rotation.y = t * 0.6 + phase;
+        tick() {},
+        dispose() {
+          field?.remove(slot);
         },
-        dispose() {},
       };
     }
     case 'tombstone': {
-      const stone = new THREE.Mesh(G.tomb, M.stone);
+      const stone = new THREE.Mesh(G.tombBody, M.tombBody);
       stone.castShadow = true;
       stone.rotation.z = ((hash(g.id) % 100) / 100 - 0.5) * 0.16;
-      stone.rotation.x = -0.05;
       const plate = new THREE.Mesh(G.plate, M.plate);
-      plate.position.set(0, 0.6, 0.095);
+      plate.position.set(0, 0.6, 0.12);
+      plate.rotation.x = -0.05;
       stone.add(plate);
-      const mound = new THREE.Mesh(G.mound, M.grave);
-      mound.position.z = 0.55;
       const ember = new THREE.Mesh(G.ember, M.ember);
       ember.position.set(0, 0.08, 0.3);
-      const light = new THREE.PointLight(COLORS.ember, 0.9, 2.2, 2);
-      light.position.set(0, 0.3, 0.45);
-      root.add(stone, mound, ember, light);
+      const glow = new THREE.Mesh(G.glow, M.glow);
+      glow.position.set(0, 0.06, 0.4); // just above the plot bed (top at y = 0.04)
+      root.add(stone, ember, glow);
       return {
         spirit: 'tombstone',
         root,
         tick(t, rm) {
           const pulse = rm ? 1 : 0.65 + Math.sin(t * 2.2 + phase) * 0.35;
-          light.intensity = 0.9 * pulse;
           ember.scale.setScalar(0.8 + pulse * 0.4);
+          glow.scale.setScalar(0.75 + pulse * 0.35);
         },
-        dispose() {
-          light.dispose();
-        },
+        dispose() {},
       };
     }
     case 'ghost': {
@@ -221,6 +257,103 @@ export function createForm(g: Grave): FormHandle {
       return { spirit: 'dormant', root, tick() {}, dispose() {} };
     }
   }
+}
+
+interface PlantSlot {
+  root: THREE.Object3D;
+  h: number;
+  phase: number;
+  index: number;
+}
+
+/**
+ * Every plant in the yard, drawn with two InstancedMeshes (body + bloom) — two draw calls
+ * whether there are 50 tests or 5 000. Each plant still has an ordinary Group in the scene
+ * graph, so GSAP tweens (rise, wilt, filter) work unchanged; the field copies those
+ * world transforms into instance matrices every frame and adds the sway.
+ */
+export class PlantField {
+  readonly object = new THREE.Group();
+  private body!: THREE.InstancedMesh;
+  private bloom!: THREE.InstancedMesh;
+  private slots: (PlantSlot | null)[] = [];
+  private free: number[] = [];
+  private capacity = 0;
+  private m = new THREE.Matrix4();
+  private local = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  private v = new THREE.Vector3();
+  private s = new THREE.Vector3();
+  private zero = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  constructor(initial = 256) {
+    this.grow(initial);
+  }
+
+  private grow(capacity: number) {
+    const old = this.body ? [this.body, this.bloom] : [];
+    this.body = new THREE.InstancedMesh(G.plantBody, M.plantBody, capacity);
+    this.bloom = new THREE.InstancedMesh(G.bloom, M.bloom, capacity);
+    for (const mesh of [this.body, this.bloom]) {
+      mesh.frustumCulled = false; // instances move every frame; bounds would be stale
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+    }
+    for (const mesh of old) {
+      this.object.remove(mesh);
+      mesh.dispose();
+    }
+    this.object.add(this.body, this.bloom);
+    this.capacity = capacity;
+  }
+
+  add(slot: PlantSlot) {
+    const index = this.free.pop() ?? this.slots.length;
+    if (index >= this.capacity) this.grow(this.capacity * 2);
+    slot.index = index;
+    this.slots[index] = slot;
+  }
+
+  remove(slot: PlantSlot) {
+    if (slot.index < 0 || this.slots[slot.index] !== slot) return;
+    this.slots[slot.index] = null;
+    this.free.push(slot.index);
+    slot.index = -1;
+  }
+
+  update(t: number, reducedMotion: boolean) {
+    const n = this.slots.length;
+    for (let i = 0; i < n; i++) {
+      const slot = this.slots[i];
+      if (!slot || !isShown(slot.root)) {
+        this.body.setMatrixAt(i, this.zero);
+        this.bloom.setMatrixAt(i, this.zero);
+        continue;
+      }
+      const sz = reducedMotion ? 0 : Math.sin(t * 1.3 + slot.phase) * 0.06;
+      const sx = reducedMotion ? 0 : Math.cos(t * 0.9 + slot.phase) * 0.04;
+      // base = world transform of the anchor × sway
+      this.m.copy(slot.root.matrixWorld).multiply(this.local.makeRotationFromEuler(this.e.set(sx, 0, sz)));
+      // body: rotate by phase, stretch to height
+      this.q.setFromEuler(this.e.set(0, slot.phase, 0));
+      this.local.compose(this.v.set(0, 0, 0), this.q, this.s.set(1, slot.h, 1));
+      this.body.setMatrixAt(i, this.local.premultiply(this.m));
+      // bloom: on top of the stem, slowly spinning
+      this.q.setFromEuler(this.e.set(0, reducedMotion ? slot.phase : t * 0.6 + slot.phase, 0));
+      this.local.compose(this.v.set(0, slot.h + 0.06, 0), this.q, this.s.set(1, 1, 1));
+      this.bloom.setMatrixAt(i, this.local.premultiply(this.m));
+    }
+    this.body.count = this.bloom.count = n;
+    this.body.instanceMatrix.needsUpdate = true;
+    this.bloom.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** True if the object and all its ancestors are visible. */
+function isShown(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
 }
 
 /** Canvas-texture sprite used for plot signposts. */

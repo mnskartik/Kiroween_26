@@ -46,7 +46,8 @@ CI dashboards are walls of green and red rows that nobody reads. Flaky tests are
 ## Accomplishments
 - The spooky metaphor is a strict mapping: every plant, ember, ghost flicker and moon phase is data.
 - The dashboard visualises its own test suite, live.
-- 39 tests, mostly property-based.
+- 42 tests, mostly property-based.
+- Production-hardened: GPU-instanced plants, adaptive quality, a strict CSP, self-hosted fonts, sanitised uploads.
 
 ## What we learned
 ✍️ *Write this in your own words, especially about the spec-first workflow and hooks in Kiro.*

@@ -60,13 +60,15 @@ One plot per file. Each plot is a grid of `ceil(sqrt(n·1.4))` columns with spac
 
 - **World**: exp² fog whose density adapts to camera distance, a hemisphere light, a shadow-casting moon light, undulating ground, procedural dead trees, and fireflies whose count is proportional to the number of plants.
 - **Entities** (`entities.ts`)
+  - Plants are drawn by `PlantField`: two `InstancedMesh`es (body and bloom) for all plants. Each plant keeps an empty `Group` in the scene graph, so GSAP tweens (rise, wilt, filter) work unchanged. Every frame the field copies those world transforms into instance matrices and adds the sway (about 0.007 ms for 54 plants).
   - Plant: stem, leaves and an emissive bloom; it sways.
-  - Tombstone: a rounded box, an "R.I.P" plate and a mound, with a pulsing ember point light.
+  - Tombstone: headstone and mound merged into one vertex-coloured mesh, plus an "R.I.P" plate, an ember and an additive ground glow. The glow fakes a point light. Real per-grave lights would recompile every shader whenever the number of failures changed, and they cost per-pixel work.
   - Ghost: a lathe-turned sheet with a rippled hem. Its flicker is randomised, with frequency and depth scaled by flakiness.
   - Mound: dirt and a grey sprout.
 - **Reconciliation**: entities are keyed by test id. New graves rise (`back.out`), removed ones sink, moved ones tween, and changed ones `morph()`: a plant wilts, a tombstone rises with a dust burst, an exorcised ghost drifts up.
 - **Picking**: invisible cylinders per grave give generous touch targets. A click only counts if the pointer moved less than 8 px, so orbit drags don't select.
 - **Post-processing**: UnrealBloom (skipped in `?lite` and on ≤ 4-core devices), ACES tone mapping. Pixel ratio is capped at 2, or 1.6 on small screens.
+- **Adaptive quality**: after a 3 s warm-up, frame rate is sampled in 2 s windows. Two slow windows (< 30 fps) in a row step the pixel ratio down by 0.35 (to a minimum of 1), then disable bloom (switching to a "flat look" with stronger ambient light and saturated emissives), then disable shadows. Quality never steps back up, which avoids oscillation. `?hq` pins full quality.
 - Rendering pauses while the tab is hidden.
 
 ## Responsiveness
@@ -81,12 +83,18 @@ One plot per file. Each plot is a grid of `ceil(sqrt(n·1.4))` columns with spac
 
 ## Performance notes
 
-- Shared geometries and materials: about 10 draw calls per grave and no per-grave textures.
-- Bundle: three.js, GSAP and the app come to about 190 kB gzipped.
+- Draw calls measured with `?debug` (`__crypt.stats()`): the demo (54 tests) needs about 65–80; 2,000 tests need about 760. Before instancing and merging they needed 153 and about 4,500.
+- Plot beds, rails and posts are merged into one mesh per plot, and plots are rebuilt only when the layout actually changes (not on every run scrub). Replaced geometries and textures are disposed.
+- Hover raycasts are throttled to one per animation frame, and slider scrubbing renders at most once per frame.
+- GSAP runs with `overwrite: 'auto'`, so rapid scrubbing never leaves competing tweens.
+- The render loop pauses in background tabs. WebGL context loss is handled: rendering stops and the user is told.
+- Bundle: split into `three` (~147 kB gz), `gsap` (~27 kB gz) and the app (~18 kB gz), so app updates don't invalidate the cached vendor code. Fonts are latin subsets in woff2.
 - Parsing is linear. The reporter keeps the last 20 runs; uploads are capped at 25 MB.
 
 ## Security & privacy
 
 - All report text is HTML-escaped before it reaches the DOM.
 - A GitHub token is optional. It is stored in `sessionStorage`, sent only to `api.github.com`, and never placed in the URL.
-- No analytics and no third-party calls other than Google Fonts and the GitHub API (the latter only when you choose it).
+- Uploaded and fetched reports are rebuilt field by field (`sanitizeRun`/`sanitizeTest`). Only http(s) links survive, so a `javascript:` URL in a report can't become a clickable link.
+- Fonts are self-hosted. The only third-party request is to the GitHub API, and only when you choose it.
+- `vercel.json` sends a strict Content-Security-Policy (`script-src 'self'`, `connect-src 'self' https://api.github.com`, `frame-ancestors 'none'`), `nosniff`, a referrer policy and a permissions policy. Hashed assets are cached as immutable for a year, and `crypt-results.json` is never cached.

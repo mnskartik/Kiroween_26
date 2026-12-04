@@ -112,7 +112,7 @@ export function renderDetails(g: Grave | null, runs: readonly Run[], runIndex: n
     <div class="d-history" role="img" aria-label="${esc(g.history.map((o) => o ?? 'not run').join(', '))}">${historyCells}</div>
     ${t.failureMessages.length ? `<div class="d-section">Cause of death</div><pre class="d-pre">${esc(t.failureMessages.join('\n\n'))}</pre>` : ''}
     ${t.notes?.length ? `<div class="d-section">Steps</div><ul class="d-notes">${t.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-    ${t.url ? `<a class="d-link" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : ''}
+    ${t.url && /^https?:\/\//i.test(t.url) ? `<a class="d-link" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">${/github\.com/i.test(t.url) ? 'Open on GitHub ↗' : 'Open run ↗'}</a>` : ''}
   `;
   const wasOpen = drawer.classList.contains('open');
   drawer.classList.add('open');

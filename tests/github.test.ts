@@ -67,6 +67,10 @@ describe('GitHub Actions mapping', () => {
     expect(calls[0]).toContain('/repos/o/r/actions/runs?per_page=2&status=completed');
     expect(calls.filter((c) => c.includes('filter=all'))).toHaveLength(2);
 
+    const noJobs: typeof fetch = async (url) =>
+      new Response(JSON.stringify(String(url).includes('/jobs') ? { jobs: [] } : { workflow_runs: [wr(1)] }), { status: 200 });
+    await expect(fetchGithubRuns({ repo: 'o/r', fetchImpl: noJobs })).rejects.toThrow(/no jobs/);
+
     const limited: typeof fetch = async () => new Response('{}', { status: 403 });
     await expect(fetchGithubRuns({ repo: 'o/r', fetchImpl: limited })).rejects.toThrow(/rate limit/);
   });

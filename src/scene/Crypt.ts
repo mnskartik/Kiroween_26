@@ -5,9 +5,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import gsap from 'gsap';
-import type { Grave, Spirit } from '../domain/types';
+import type { Grave } from '../domain/types';
 import { layoutGraves, type Layout } from '../domain/layout';
-import { COLORS, createForm, SHARED_GEOMETRY as G, SHARED_MATERIALS as M, textSprite, type FormHandle } from './entities';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { COLORS, createForm, paint, PlantField, SHARED_GEOMETRY as G, SHARED_MATERIALS as M, textSprite, type FormHandle } from './entities';
 
 interface Plot3D {
   group: THREE.Group;
@@ -28,8 +29,11 @@ export interface CryptOptions {
   canvas: HTMLCanvasElement;
   reducedMotion: boolean;
   lowPower: boolean;
+  /** Pin full quality (no adaptive downgrades) — e.g. `?hq` for recording videos. */
+  fixedQuality?: boolean;
   onHover(grave: Grave | null, clientX: number, clientY: number): void;
   onSelect(grave: Grave | null): void;
+  onContextLost?(): void;
 }
 
 /** The haunted graveyard: owns the renderer, scene, camera and every grave entity. */
@@ -45,7 +49,11 @@ export class Crypt {
   private portrait = false;
   private entities = new Map<string, Entity>();
   private plots: Plot3D[] = [];
+  private plotSignature = '';
+  private plotMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.2 });
+  private pendingPointer: { x: number; y: number } | null = null;
   private yard = new THREE.Group();
+  private plants = new PlantField();
   private plotLayer = new THREE.Group();
   private moon!: THREE.Mesh;
   private moonLight!: THREE.DirectionalLight;
@@ -62,15 +70,20 @@ export class Crypt {
   private frame = 0;
   private downAt = { x: 0, y: 0, t: 0 };
   private firstLoad = true;
+  /** Adaptive quality: rolling frame stats, evaluated every 2 s. */
+  private perf = { frames: 0, since: 0, pixelRatio: 1, settled: false, bad: 0 };
+  private hemi!: THREE.HemisphereLight;
 
   constructor(private opts: CryptOptions) {
     const { canvas, lowPower } = opts;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowPower, powerPreference: 'high-performance' });
     const small = matchMedia('(max-width: 820px)').matches;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowPower ? 1.25 : small ? 1.6 : 2));
+    this.perf.pixelRatio = this.renderer.getPixelRatio();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.info.autoReset = false; // count whole frames (all composer passes) for ?debug
     this.renderer.shadowMap.enabled = !lowPower;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -86,12 +99,13 @@ export class Crypt {
     this.controls.screenSpacePanning = false;
 
     this.buildWorld();
-    this.scene.add(this.yard, this.plotLayer, this.hoverRing, this.selectRing);
+    this.scene.add(this.yard, this.plants.object, this.plotLayer, this.hoverRing, this.selectRing);
     this.hoverRing.visible = false;
     this.selectRing.visible = false;
     this.hoverRing.position.y = this.selectRing.position.y = 0.02;
 
-    if (!lowPower) {
+    if (lowPower) this.useFlatLook();
+    else {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.45, 0.7);
@@ -99,11 +113,24 @@ export class Crypt {
       this.composer.addPass(new OutputPass());
     }
 
+    // `?debug` exposes render stats in the console: __crypt.stats()
+    if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { __crypt: this });
     this.bindPointer(canvas);
+    canvas.addEventListener('webglcontextlost', (ev) => {
+      ev.preventDefault();
+      this.running = false;
+      opts.onContextLost?.();
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.running = !document.hidden;
+      this.loop();
+    });
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement ?? canvas);
     this.resize();
     document.addEventListener('visibilitychange', () => {
       this.running = !document.hidden;
+      this.perf.since = 0; // don't count time spent in a background tab (restarts the warm-up)
+      this.perf.frames = 0;
       if (this.running) this.loop();
     });
     this.loop();
@@ -115,7 +142,8 @@ export class Crypt {
     s.background = new THREE.Color(0x07060c);
     s.fog = new THREE.FogExp2(0x0d0a16, 0.018);
 
-    s.add(new THREE.HemisphereLight(0x6a58a0, 0x0a0710, this.opts.lowPower ? 1.2 : 0.75));
+    this.hemi = new THREE.HemisphereLight(0x6a58a0, 0x0a0710, 0.75);
+    s.add(this.hemi);
     this.moonLight = new THREE.DirectionalLight(0xcfd8ff, 1.3);
     this.moonLight.position.set(-30, 40, -25);
     this.moonLight.castShadow = true;
@@ -182,7 +210,10 @@ export class Crypt {
     for (const [id, e] of this.entities) {
       if (next.has(id)) continue;
       this.entities.delete(id);
-      if (this.hovered === e) this.hovered = null;
+      if (this.hovered === e) {
+        this.hovered = null;
+        this.hoverRing.visible = false;
+      }
       if (this.selected === e) this.select(null);
       gsap.to(e.anchor.position, {
         y: -1.4,
@@ -201,7 +232,7 @@ export class Crypt {
         anchor.rotation.y = place.rotation;
         const hit = new THREE.Mesh(G.hit, M.hit);
         anchor.add(hit);
-        const form = createForm(g);
+        const form = createForm(g, this.plants);
         anchor.add(form.root);
         e = { grave: g, anchor, form, hit, shown: true };
         hit.userData.entity = e;
@@ -224,7 +255,7 @@ export class Crypt {
     }
 
     this.rebuildPlots(layout);
-    this.refreshFireflies();
+    this.refreshFireflies(graves, layout);
     this.applyFilter();
     this.updateMoon(graves);
     if (this.firstLoad) {
@@ -238,7 +269,7 @@ export class Crypt {
   private morph(e: Entity, delay: number) {
     const rm = this.opts.reducedMotion;
     const old = e.form;
-    const form = createForm(e.grave);
+    const form = createForm(e.grave, this.plants);
     e.form = form;
     e.anchor.add(form.root);
     const d = rm ? 0 : 0.55;
@@ -299,49 +330,50 @@ export class Crypt {
   }
 
   private rebuildPlots(layout: Layout) {
+    // Scrubbing runs rarely changes the plots; skip the rebuild when nothing moved.
+    const signature = layout.plots.map((p) => `${p.file}|${p.count}|${p.x.toFixed(2)}|${p.z.toFixed(2)}`).join('\n');
+    if (signature === this.plotSignature) return;
+    this.plotSignature = signature;
     for (const p of this.plots) {
       this.plotLayer.remove(p.group);
       p.group.traverse((o) => {
         if (o instanceof THREE.Sprite) {
           o.material.map?.dispose();
           o.material.dispose();
+        } else if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
         }
       });
     }
     this.plots = [];
-    const soil = new THREE.MeshStandardMaterial({ color: COLORS.soil, roughness: 1 });
-    const iron = new THREE.MeshStandardMaterial({ color: COLORS.fence, roughness: 0.6, metalness: 0.6 });
     for (const p of layout.plots) {
       const group = new THREE.Group();
       const pad = 0.35;
       const w = p.width + pad * 2;
       const d = p.depth + pad * 2;
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, d), soil);
-      bed.position.set(p.x + p.width / 2, 0.0, p.z + p.depth / 2);
-      bed.receiveShadow = true;
-      group.add(bed);
-      // Low iron fence: four rails + corner posts.
+      const cx = p.x + p.width / 2;
+      const cz = p.z + p.depth / 2;
+      // Bed, rails and posts merged into one vertex-coloured mesh: one draw call per plot.
+      const parts: THREE.BufferGeometry[] = [paint(new THREE.BoxGeometry(w, 0.08, d).translate(cx, 0, cz), COLORS.soil)];
       const rails: [number, number, number, number][] = [
-        [w, 0.04, p.x + p.width / 2, p.z - pad],
-        [w, 0.04, p.x + p.width / 2, p.z + p.depth + pad],
-        [0.04, d, p.x - pad, p.z + p.depth / 2],
-        [0.04, d, p.x + p.width + pad, p.z + p.depth / 2],
+        [w, 0.04, cx, p.z - pad],
+        [w, 0.04, cx, p.z + p.depth + pad],
+        [0.04, d, p.x - pad, cz],
+        [0.04, d, p.x + p.width + pad, cz],
       ];
-      for (const [rw, rd, x, z] of rails) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.04, rd), iron);
-        rail.position.set(x, 0.32, z);
-        group.add(rail);
-      }
+      for (const [rw, rd, x, z] of rails) parts.push(paint(new THREE.BoxGeometry(rw, 0.04, rd).translate(x, 0.32, z), COLORS.fence));
       for (const [x, z] of [
         [p.x - pad, p.z - pad],
         [p.x + p.width + pad, p.z - pad],
         [p.x - pad, p.z + p.depth + pad],
         [p.x + p.width + pad, p.z + p.depth + pad],
       ] as const) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6), iron);
-        post.position.set(x, 0.25, z);
-        group.add(post);
+        parts.push(paint(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6).translate(x, 0.25, z), COLORS.fence));
       }
+      const plot = new THREE.Mesh(mergeGeometries(parts)!, this.plotMaterial);
+      for (const g of parts) g.dispose();
+      plot.receiveShadow = true;
+      group.add(plot);
       const name = p.file.length > 34 ? '…' + p.file.slice(-33) : p.file;
       const label = textSprite(`${name}  (${p.count})`);
       label.position.set(p.x + p.width / 2, 0.75, p.z - pad - 0.1);
@@ -351,14 +383,17 @@ export class Crypt {
     }
   }
 
-  private refreshFireflies() {
-    const plants = [...this.entities.values()].filter((e) => e.grave.spirit === 'plant');
-    const n = Math.min(600, plants.length * 2);
+  private refreshFireflies(graves: readonly Grave[], layout: Layout) {
+    // Use the layout (final positions), not anchors that may still be mid-tween.
+    const plants = graves.filter((g) => g.spirit === 'plant').map((g) => layout.placements.get(g.id)!);
+    const n = Math.min(400, plants.length * 2);
     const arr = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      const e = plants[i % plants.length]!;
-      arr.set([e.anchor.position.x + (Math.random() - 0.5) * 3, 0.6 + Math.random() * 2, e.anchor.position.z + (Math.random() - 0.5) * 3], i * 3);
+      const p = plants[i % plants.length]!;
+      arr.set([p.x + (Math.random() - 0.5) * 3, 0.6 + Math.random() * 2, p.z + (Math.random() - 0.5) * 3], i * 3);
     }
+    this.fireflies.geometry.dispose();
+    this.fireflies.geometry = new THREE.BufferGeometry();
     this.fireflies.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     this.fireflies.userData.base = arr.slice();
   }
@@ -451,18 +486,31 @@ export class Crypt {
       const first = this.raycaster.intersectObjects(hits, false)[0];
       return (first?.object.userData.entity as Entity | undefined) ?? null;
     };
-    canvas.addEventListener('pointermove', (ev) => {
-      if (ev.pointerType !== 'mouse') return;
-      const e = pick(ev.clientX, ev.clientY);
+    const hover = (x: number, y: number) => {
+      const e = pick(x, y);
       if (e !== this.hovered) {
         this.hovered = e;
         this.hoverRing.visible = !!e;
         if (e) this.placeRing(this.hoverRing, e);
         canvas.style.cursor = e ? 'pointer' : '';
       }
-      this.opts.onHover(e?.grave ?? null, ev.clientX, ev.clientY);
+      this.opts.onHover(e?.grave ?? null, x, y);
+    };
+    // Raycast at most once per animation frame, however fast the mouse moves.
+    canvas.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType !== 'mouse') return;
+      const first = !this.pendingPointer;
+      this.pendingPointer = { x: ev.clientX, y: ev.clientY };
+      if (first) {
+        requestAnimationFrame(() => {
+          const p = this.pendingPointer;
+          this.pendingPointer = null;
+          if (p) hover(p.x, p.y);
+        });
+      }
     });
     canvas.addEventListener('pointerleave', () => {
+      this.pendingPointer = null;
       this.hovered = null;
       this.hoverRing.visible = false;
       this.opts.onHover(null, 0, 0);
@@ -504,6 +552,7 @@ export class Crypt {
     if (!this.running) return;
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(this.loop);
+    this.renderer.info.reset();
     this.timer.update();
     const t = this.timer.getElapsed();
     const rm = this.opts.reducedMotion;
@@ -516,6 +565,9 @@ export class Crypt {
       label.material.opacity = Math.min(1, Math.max(0.12, (d - 4) / 8));
     }
     for (const e of this.entities.values()) if (e.shown) e.form.tick(t, rm);
+    // Morphs keep dying forms around briefly; matrixWorld must be fresh before instancing reads it.
+    this.yard.updateMatrixWorld();
+    this.plants.update(t, rm);
     if (this.selected) this.placeRing(this.selectRing, this.selected);
     const sel = this.selectRing.material as THREE.MeshBasicMaterial;
     sel.opacity = rm ? 0.9 : 0.6 + Math.sin(t * 4) * 0.3;
@@ -537,16 +589,69 @@ export class Crypt {
     }
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+    this.adaptQuality();
   };
+
+  /**
+   * Dynamic resolution: if the device can't hold ~30 fps, step the pixel ratio down,
+   * then drop bloom and shadows. Never steps back up (avoids oscillation).
+   */
+  private adaptQuality() {
+    if (this.perf.settled || this.opts.fixedQuality) return;
+    const now = performance.now();
+    // Skip the first 3 s (intro tweens, shader compilation, font loading) before judging.
+    if (!this.perf.since) this.perf.since = now + 3000;
+    if (now < this.perf.since) return;
+    this.perf.frames++;
+    const elapsed = now - this.perf.since;
+    if (elapsed < 2000) return;
+    const fps = (this.perf.frames * 1000) / elapsed;
+    this.perf.frames = 0;
+    this.perf.since = now;
+    // Only act after two slow windows in a row, so a one-off hitch doesn't cost quality.
+    this.perf.bad = fps < 30 ? this.perf.bad + 1 : 0;
+    if (this.perf.bad < 2) return;
+    this.perf.bad = 0;
+    if (this.perf.pixelRatio > 1) {
+      this.perf.pixelRatio = Math.max(1, this.perf.pixelRatio - 0.35);
+      this.renderer.setPixelRatio(this.perf.pixelRatio);
+      this.composer?.setPixelRatio(this.perf.pixelRatio);
+      this.resize();
+    } else if (this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+      this.bloom = null;
+      this.useFlatLook();
+    } else if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = false;
+      this.moonLight.castShadow = false;
+    } else {
+      this.perf.settled = true;
+    }
+  }
+
+  /** Without bloom, glow must come from colour alone: keep emissives saturated and lift the ambient light. */
+  private useFlatLook() {
+    this.hemi.intensity = 1.25;
+    M.bloom.emissiveIntensity = 0.75;
+    M.tombBody.emissive.setHex(0x3a3048);
+  }
+
+  /** Render diagnostics (draw calls, triangles, quality level) for `?debug`. */
+  stats() {
+    const { calls, triangles } = this.renderer.info.render;
+    return {
+      calls,
+      triangles,
+      graves: this.entities.size,
+      pixelRatio: this.renderer.getPixelRatio(),
+      bloom: !!this.composer,
+      shadows: this.renderer.shadowMap.enabled,
+    };
+  }
 
   setReducedMotion(v: boolean) {
     this.opts.reducedMotion = v;
-  }
-
-  counts(): Record<Spirit, number> {
-    const c: Record<Spirit, number> = { plant: 0, tombstone: 0, ghost: 0, dormant: 0 };
-    for (const e of this.entities.values()) c[e.grave.spirit]++;
-    return c;
   }
 }
 

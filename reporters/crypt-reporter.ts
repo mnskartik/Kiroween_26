@@ -28,6 +28,21 @@ export default class CryptReporter implements Reporter {
     const tests: TestResult[] = [];
     for (const mod of testModules) {
       const file = relativise(mod.relativeModuleId ?? mod.moduleId);
+      const errors = mod.errors();
+      if (mod.state() === 'failed' && errors.length && ![...mod.children.allTests()].length) {
+        // The file crashed before collecting any test (syntax error, bad import): bury the file itself.
+        tests.push({
+          id: testId(file, [], '(file failed to load)'),
+          name: '(file failed to load)',
+          suite: [],
+          file,
+          outcome: 'failed',
+          durationMs: 0,
+          retries: 0,
+          failureMessages: errors.map((e) => stripAnsi(String(e.message ?? e))).slice(0, 3),
+        });
+        continue;
+      }
       for (const tc of mod.children.allTests()) {
         const result = tc.result();
         const diag = tc.diagnostic();

@@ -36,3 +36,12 @@
   - [x] 9.1 CI workflow (typecheck, tests via crypt reporter, build)
   - [x] 9.2 Vercel config (`vercel.json`) whose build bakes this commit's test results into the site
   - [x] 9.3 Docs: README, architecture, data feeds, Kiro write-up, submission, demo script
+- [x] 10. Production hardening
+  - [x] 10.1 GPU-instanced plants (`PlantField`) and merged plot and tombstone meshes. 2,000 tests: about 4,500 → about 760 draw calls
+  - [x] 10.2 Replace per-tombstone point lights with an additive ground glow (no shader recompiles, no per-pixel light cost)
+  - [x] 10.3 Adaptive quality (resolution → bloom → shadows) with warm-up and hysteresis; `?hq` to pin it
+  - [x] 10.4 Fix leaks: plot geometries and materials disposed; plots rebuilt only when the layout changes
+  - [x] 10.5 Throttle hover raycasts and slider scrubbing to animation frames; GSAP `overwrite: 'auto'`
+  - [x] 10.6 Sanitise untrusted reports (`sanitizeRun`), allow only http(s) links (XSS fix), property-test it
+  - [x] 10.7 Self-host fonts; strict CSP and security and caching headers in `vercel.json`; vendor code-splitting
+  - [x] 10.8 Reporter records files that crash before collection as tombstones; WebGL context-loss handling

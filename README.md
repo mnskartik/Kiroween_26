@@ -41,8 +41,20 @@ A single pass→fail is a **real break** (tombstone), and fail→pass is a **fix
 - **Explain, don't just show**: each grave's drawer has an *epitaph* that says why it is what it is ("Dead for 3 runs, since Nightly #9"), a 10-run history strip, flakiness, retries, the cause of death, CI steps and a link to the job.
 - **Filter & find**: the spirit counts double as filter chips. `/` searches names, files and suites.
 - **The Ledger** (`L`): an accessible list view of every test, grouped by file and sorted by severity. Selecting a row flies the camera to the grave. It is also the automatic fallback when WebGL is unavailable.
-- **Responsive throughout**: desktop side panels, tablet and phone bottom sheets (swipe down to close), a phone layout that reshapes the yard to be tall, short-landscape mode and safe-area insets. Pixel ratio and effects scale with the device; add `?lite` for older hardware.
+- **Responsive throughout**: desktop side panels, tablet and phone bottom sheets (swipe down to close), a phone layout that reshapes the yard to be tall, short-landscape mode and safe-area insets. Quality adapts to the device. If it can't hold 30 fps, resolution steps down, then bloom and shadows switch off.
 - **Respectful motion**: with `prefers-reduced-motion` (or `?still`), every tween is instant and flicker and sway stop.
+
+- **Built to scale**: plants are GPU-instanced (two draw calls for any number of passing tests). 2,000 tests render in about 760 draw calls instead of about 4,500, and the 54-test demo in under 100.
+
+### URL flags
+| Flag | Effect |
+| --- | --- |
+| `?source=github&repo=owner/name[&branch=…&workflow=…&runs=…]` | open straight into a GitHub repo's graveyard |
+| `?source=self` | open on this repo's own tests |
+| `?lite` | start in low-power mode (no bloom, shadows or antialiasing) |
+| `?hq` | pin full quality and disable adaptive downgrades (good for recording videos) |
+| `?still` | no motion (same as the OS reduced-motion setting) |
+| `?debug` | exposes `__crypt.stats()` in the console: draw calls, triangles, quality level |
 
 ### Keyboard
 `/` search · `L` ledger · `F` frame all · `←` `→` runs · `N` next demo night · `?` legend · `Esc` close
@@ -113,7 +125,7 @@ The full write-up is in [docs/KIRO_USAGE.md](docs/KIRO_USAGE.md).
 
 ## Testing
 
-39 tests, most of them **property-based** with fast-check: the classifier is total and stable under noise, flakiness stays in [0, 1], snapshots are order-independent, layouts never overlap, and parsers never emit NaN. One property caught a real bug: the first flakiness formula scored a single honest break (`[pass, fail]`) as **100 % flaky**.
+42 tests, most of them **property-based** with fast-check: the classifier is total and stable under noise, flakiness stays in [0, 1], snapshots are order-independent, layouts never overlap, parsers never emit NaN, and untrusted report files are rebuilt field by field, with links restricted to http(s). One property caught a real bug: the first flakiness formula scored a single honest break (`[pass, fail]`) as **100 % flaky**.
 
 ## Project structure
 
@@ -131,7 +143,7 @@ docs/        architecture, feeds, Kiro write-up, submission, demo script
 ## Credits & licences
 
 - [three.js](https://threejs.org) (MIT), [GSAP](https://gsap.com) (standard "no charge" GSAP licence), [Vite](https://vite.dev) and [Vitest](https://vitest.dev) (MIT), [fast-check](https://fast-check.dev) (MIT)
-- Fonts: Creepster, Inter and IBM Plex Mono via Google Fonts (SIL Open Font License)
+- Fonts: Creepster, Inter and IBM Plex Mono, self-hosted via [Fontsource](https://fontsource.org) (SIL Open Font License)
 - Data from the GitHub REST API, used under GitHub's terms
 - All 3D models are procedural; there are no third-party assets.
 

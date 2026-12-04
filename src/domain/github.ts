@@ -1,5 +1,5 @@
 import type { Outcome, Run, TestResult } from './types';
-import { FeedError, testId } from './vitest';
+import { FeedError, safeUrl, testId } from './vitest';
 
 /** Minimal slices of the GitHub REST API we rely on. */
 export interface GhWorkflowRun {
@@ -82,7 +82,7 @@ export function runFromGithub(run: GhWorkflowRun, jobs: readonly GhJob[]): Run {
       durationMs: Number.isFinite(end - start) ? Math.max(0, end - start) : 0,
       retries: outcome === 'passed' ? earlierFailures : 0,
       failureMessages: failedSteps.map((s) => `Step ${s.number} “${s.name}” ${s.conclusion}`),
-      url: final.html_url ?? run.html_url,
+      url: safeUrl(final.html_url ?? run.html_url),
       notes: (final.steps ?? []).map((s) => `${s.conclusion ?? s.status} · ${s.name}`),
     });
   }
@@ -93,7 +93,7 @@ export function runFromGithub(run: GhWorkflowRun, jobs: readonly GhJob[]): Run {
     label: `${workflow} #${run.run_number}${run.display_title ? ` — ${run.display_title}` : ''}`,
     startedAt: Number.isFinite(startedAt) ? startedAt : 0,
     tests,
-    url: run.html_url,
+    url: safeUrl(run.html_url),
     branch: run.head_branch ?? undefined,
     commit: run.head_sha?.slice(0, 7),
   };
@@ -151,5 +151,7 @@ export async function fetchGithubRuns(o: GithubFeedOptions): Promise<Run[]> {
       return runFromGithub(r, jobs.jobs ?? []);
     }),
   );
-  return runs.filter((r) => r.tests.length > 0);
+  const withJobs = runs.filter((r) => r.tests.length > 0);
+  if (!withJobs.length) throw new FeedError('Those workflow runs have no jobs to show.');
+  return withJobs;
 }

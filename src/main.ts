@@ -1,3 +1,11 @@
+// Self-hosted fonts (latin subsets): no third-party requests, works offline and under a strict CSP.
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/latin-600.css';
+import '@fontsource/creepster/latin-400.css';
 import './styles.css';
 import gsap from 'gsap';
 import { buildSnapshot, normaliseRuns, stats } from './domain/history';
@@ -33,6 +41,9 @@ interface State {
   ledgerOpen: boolean;
 }
 
+// New tweens on the same property replace older ones, so fast scrubbing never leaves tweens fighting.
+gsap.defaults({ overwrite: 'auto' });
+
 const params = new URLSearchParams(location.search);
 const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 let reducedMotion = motionQuery.matches || params.has('still');
@@ -58,7 +69,9 @@ try {
     canvas: $<HTMLCanvasElement>('#crypt'),
     reducedMotion,
     lowPower,
+    fixedQuality: params.has('hq'),
     onHover: (g, x, y) => showTooltip(g, x, y),
+    onContextLost: () => toast('The graphics context was lost. Reload if the graveyard does not return.', 'error', 8000),
     onSelect: (g) => {
       state.selectedId = g?.id ?? null;
       showTooltip(null, 0, 0);
@@ -280,9 +293,16 @@ function stepRun(delta: number) {
 }
 $('#run-prev').addEventListener('click', () => stepRun(-1));
 $('#run-next').addEventListener('click', () => stepRun(1));
+// Dragging the slider fires many input events; render at most once per frame.
+let scrubFrame = 0;
 $<HTMLInputElement>('#run-range').addEventListener('input', (e) => {
-  state.runIndex = Number((e.target as HTMLInputElement).value);
-  render();
+  const value = Number((e.target as HTMLInputElement).value);
+  cancelAnimationFrame(scrubFrame);
+  scrubFrame = requestAnimationFrame(() => {
+    if (value === state.runIndex) return;
+    state.runIndex = value;
+    render();
+  });
 });
 
 function summon() {
@@ -381,7 +401,14 @@ if (import.meta.hot) {
 // ------------------------------------------------------------------ boot
 let booted = false;
 
+window.addEventListener('unhandledrejection', (e) => {
+  console.error(e.reason);
+  toast('Something went bump in the night. Try again.', 'error');
+});
+
 async function boot() {
+  // Plot labels are drawn to canvas, so wait briefly for the web fonts to be ready.
+  await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1200))]);
   const src = params.get('source');
   if (src === 'github' && params.get('repo')) {
     setRuns('demo', loadDemo());

@@ -112,16 +112,72 @@ export function parseVitestReport(
   };
 }
 
-function isRun(x: unknown): x is Run {
-  const r = x as Run;
-  return !!r && typeof r.id === 'string' && Array.isArray(r.tests) && typeof r.startedAt === 'number';
+/** Only http(s) links survive; anything else (javascript:, data:, junk) is dropped. */
+export function safeUrl(u: unknown): string | undefined {
+  if (typeof u !== 'string') return undefined;
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : v == null ? fallback : String(v));
+const strList = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => str(x)) : []);
+const nonNeg = (v: unknown, int = false): number => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return int ? Math.floor(n) : n;
+};
+
+/** Rebuild a test from untrusted JSON, so the UI can rely on every field's type. */
+export function sanitizeTest(raw: unknown): TestResult | null {
+  const t = raw as Record<string, unknown> | null;
+  if (!t || typeof t !== 'object') return null;
+  const name = str(t.name, 'unnamed');
+  const file = str(t.file, 'unknown');
+  const suite = strList(t.suite);
+  const outcome = t.outcome === 'passed' || t.outcome === 'failed' || t.outcome === 'skipped' ? t.outcome : mapStatus(str(t.outcome));
+  const notes = strList(t.notes);
+  return {
+    id: str(t.id) || testId(file, suite, name),
+    name,
+    suite,
+    file,
+    outcome,
+    durationMs: nonNeg(t.durationMs),
+    retries: nonNeg(t.retries, true),
+    failureMessages: strList(t.failureMessages).map(stripAnsi),
+    url: safeUrl(t.url),
+    notes: notes.length ? notes : undefined,
+  };
+}
+
+/** Rebuild a run from untrusted JSON; returns null if it is not recognisably a run. */
+export function sanitizeRun(raw: unknown, source: SourceKind): Run | null {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object' || !Array.isArray(r.tests)) return null;
+  const startedAt = Number(r.startedAt);
+  if (!Number.isFinite(startedAt)) return null;
+  const id = str(r.id) || `${source}-${startedAt}`;
+  return {
+    id,
+    source,
+    label: str(r.label, id) || id,
+    startedAt,
+    tests: r.tests.map(sanitizeTest).filter((t): t is TestResult => t !== null),
+    url: safeUrl(r.url),
+    branch: typeof r.branch === 'string' ? r.branch : undefined,
+    commit: typeof r.commit === 'string' ? r.commit.slice(0, 12) : undefined,
+  };
 }
 
 /** Accepts either a Vitest JSON report or a Crypt CI history file. */
 export function parseAnyReport(json: unknown, source: SourceKind = 'vitest'): Run[] {
   const obj = json as Partial<CryptHistoryFile> & Partial<VitestJsonReport>;
   if (obj && obj.format === 'crypt-ci/v1' && Array.isArray(obj.runs)) {
-    const runs = obj.runs.filter(isRun).map((r) => ({ ...r, source }));
+    const runs = obj.runs.map((r) => sanitizeRun(r, source)).filter((r): r is Run => r !== null);
     if (runs.length === 0) throw new FeedError('Crypt history file contains no runs.');
     return runs;
   }
