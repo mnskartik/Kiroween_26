@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+# NOTE: never ignore .kiro/ — it is part of the hackathon submission.

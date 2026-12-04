@@ -1,0 +1,29 @@
+{
+  "name": "crypt-ci",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A haunted test & CI dashboard: passing tests grow as plants, failures become tombstones, flaky tests haunt as ghosts.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:crypt": "vitest run --reporter=default --reporter=./reporters/crypt-reporter.ts"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "fast-check": "^4.11.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^4.1.12"
+  }
+}

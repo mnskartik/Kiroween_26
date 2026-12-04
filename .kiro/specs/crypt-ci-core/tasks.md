@@ -1,0 +1,38 @@
+# Implementation plan: Crypt CI core
+
+- [x] 1. Scaffold Vite + TypeScript (strict) + three.js + GSAP + Vitest + fast-check
+  - _Requirements: 6.1_
+- [x] 2. Domain model and classifier
+  - [x] 2.1 `types.ts`: Outcome, Spirit, TestResult, Run, Grave, CryptSnapshot
+  - [x] 2.2 `classify.ts`: countFlips, flakiness, classify (window = 10). _Req 1.1–1.7_
+  - [x] 2.3 Property tests for classify/flakiness, plus example stories. _Req 1_
+- [x] 3. History and stats
+  - [x] 3.1 `normaliseRuns`, `buildSnapshot` (carry-forward window), `stats`. _Req 2.1–2.3_
+  - [x] 3.2 Property tests: uniqueness, order independence, window membership, counts add up.
+- [x] 4. Deterministic layout
+  - [x] 4.1 Plots per file, grid inside plots, FNV jitter, aspect-aware packing. _Req 3.1–3.3_
+  - [x] 4.2 Property tests: placed once, no overlaps, deterministic, plots disjoint.
+- [x] 5. Vitest feed
+  - [x] 5.1 `parseVitestReport` / `parseAnyReport` (JSON reporter + crypt-ci/v1). _Req 5.2_
+  - [x] 5.2 `reporters/crypt-reporter.ts` with retryCount, rolling 20 runs, atomic write. _Req 5.4_
+  - [x] 5.3 `vite-plugin-crypt-live.ts`: push new results over HMR. _Req 5.3_
+  - [x] 5.4 Property test: parser never throws or yields NaN/negative values on odd shapes.
+- [x] 6. Scene
+  - [x] 6.1 World: ground, fog, moon, dead trees, fireflies, bloom.
+  - [x] 6.2 Entities: plant, tombstone (+ember light, R.I.P plate), ghost (lathe sheet, flicker ∝ flakiness), mound. _Req 3.5_
+  - [x] 6.3 Reconciliation with GSAP rise/sink/morph, dust burst. _Req 3.4_
+  - [x] 6.4 Picking, hover ring, selection ring, camera fly-to, frame-all. _Req 3.7_
+  - [x] 6.5 Moon colour from pass rate. _Req 3.6_
+- [x] 7. HUD
+  - [x] 7.1 Health card with SVG moon phase, verdict, counter tweens, filter chips. _Req 4.1_
+  - [x] 7.2 Search. _Req 4.2_
+  - [x] 7.3 Details drawer with epitaph and history strip. _Req 4.3_
+  - [x] 7.4 Ledger. _Req 4.4_
+  - [x] 7.5 Timeline + Summon next night. _Req 2.4, 5.1_
+- [x] 8. Responsive & accessible
+  - [x] 8.1 Breakpoints 1100/820/560 + short landscape; bottom sheets; swipe to close. _Req 6.1–6.2_
+  - [x] 8.2 Reduced motion, WebGL fallback, keyboard shortcuts, skip link. _Req 6.3–6.5_
+- [x] 9. Ship
+  - [x] 9.1 CI workflow (typecheck, tests via crypt reporter, build)
+  - [x] 9.2 GitHub Pages workflow that bakes this commit's test results into the site
+  - [x] 9.3 Docs: README, architecture, data feeds, Kiro write-up, submission, demo script

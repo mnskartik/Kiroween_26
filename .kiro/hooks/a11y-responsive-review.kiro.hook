@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Haunted but accessible (UI review)",
+  "description": "Reviews UI changes against the spooky-ui steering: contrast, focus, reduced motion, touch targets and breakpoints.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/ui/**/*.ts", "src/styles.css", "index.html"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Review the change against .kiro/steering/spooky-ui.md. Check: text contrast ≥ 4.5:1 on panels; every interactive element is a <button>, link or input with a visible :focus-visible; GSAP durations respect reduced motion; touch targets ≥ 36px; layouts hold at 1440×900, 820×1180, 390×844 and 844×390. Report problems as a short checklist with file:line and fixes."
+  }
+}

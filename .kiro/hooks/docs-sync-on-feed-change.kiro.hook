@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Keep DATA_FEEDS.md honest",
+  "description": "When a parser or the reporter changes, update docs/DATA_FEEDS.md so the formats documented for users stay accurate.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/domain/vitest.ts", "src/domain/github.ts", "reporters/crypt-reporter.ts"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "A feed parser or the Crypt reporter changed. Update docs/DATA_FEEDS.md (accepted shapes, field mapping tables, error messages) so it matches the code exactly. Keep examples valid JSON."
+  }
+}

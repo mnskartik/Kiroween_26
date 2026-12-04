@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "name": "Manual: full release check",
+  "description": "Run on demand before pushing: typecheck, tests, production build, then a short release note.",
+  "version": "1",
+  "when": {
+    "type": "userTriggered"
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Run `npm run typecheck`, `npm run test:crypt` and `npm run build`. Report the bundle sizes from the build output, the number of graves (tests) and any tombstones. Then draft a 3-bullet release note in the Crypt CI voice."
+  }
+}

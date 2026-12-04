@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Tend the graveyard (run tests on save)",
+  "description": "When domain logic, reporters or tests change, run the suite through the Crypt reporter. With `npm run dev` open, the graveyard re-grows live with the results.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/domain/**/*.ts", "src/feeds/**/*.ts", "reporters/**/*.ts", "tests/**/*.ts"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "A domain, feed, reporter or test file was just saved. Run `npm run typecheck` and then `npm run test:crypt`. If anything fails, explain the failure briefly, with the failing property's counterexample if it was a fast-check test, and propose the smallest fix. Do not change tests just to make them pass unless the requirement in .kiro/specs changed."
+  }
+}

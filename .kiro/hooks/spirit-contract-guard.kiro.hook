@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Spirit contract guard",
+  "description": "Keeps classify.ts, the product steering table, the in-app legend and the README in agreement whenever the classification rules change.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/domain/classify.ts"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "classify.ts changed. Compare its rules with (1) the spirit table in .kiro/steering/product.md, (2) Requirement 1 in .kiro/specs/crypt-ci-core/requirements.md, (3) the legend in index.html (#help-dialog) and (4) the 'How to read the graveyard' section in README.md. List any mismatches and update the docs to match the code. If the code contradicts a requirement, stop and ask which one is right."
+  }
+}
